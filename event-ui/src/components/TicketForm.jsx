@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Button,
@@ -12,7 +12,57 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { createBooking } from '../api/api.js';
+function WaitlistOfferBox({ tierId }) {
+  const [offer, setOffer] = useState(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [accepted, setAccepted] = useState(false);
+  const [offerError, setOfferError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    getWaitlistOffer(tierId).then((result) => {
+      if (!alive || !result.offer) return;
+      setOffer(result.offer);
+      setSecondsLeft(Math.max(0, Math.floor((new Date(result.offer.expiresAt) - Date.now()) / 1000)));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [tierId]);
+  useEffect(() => {
+    if (!offer) return undefined;
+    const timer = setInterval(() => {
+      setSecondsLeft((s) => {
+        if (s <= 1) { setOffer(null); return 0; }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [offer]);
+  if (accepted) return <Alert severity="success">Offer accepted. Refresh the page to book your seat.</Alert>;
+  if (!offer) return null;
+  const minutes = Math.floor(secondsLeft / 60);
+  const seconds = String(secondsLeft % 60).padStart(2, '0');
+  return (
+    <Stack spacing={1}>
+      <Alert severity="success">A seat is held for you. It expires in {minutes}:{seconds}.</Alert>
+      <Button
+        variant="contained"
+        onClick={async () => {
+          setOfferError('');
+          try {
+            await acceptWaitlistOffer({ tierId });
+            setAccepted(true);
+          } catch (e) {
+            setOfferError(e.message || 'This offer has expired.');
+            setOffer(null);
+          }
+        }}
+      >
+        Accept offer
+      </Button>
+      {offerError ? <Alert severity="error">{offerError}</Alert> : null}
+    </Stack>
+  );
+}
+import { acceptWaitlistOffer, createBooking, getWaitlistOffer, joinWaitlist } from '../api/api.js';
 import { formatMoney } from '../lib/format.js';
 
 export default function TicketForm({ event, onBooked }) {
@@ -21,8 +71,41 @@ export default function TicketForm({ event, onBooked }) {
   const [quantity, setQuantity] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [joined, setJoined] = useState(false);
+  const [joining, setJoining] = useState(false);
 
-  if (!firstAvailable) return <Alert severity="info">This event is sold out.</Alert>;
+  if (!firstAvailable) {
+  const soldOutTier = event.tiers[0];
+  return (
+    <Stack spacing={2}>
+      <Alert severity="info">This event is sold out.</Alert>
+      <WaitlistOfferBox tierId={soldOutTier.id} />
+      {joined ? (
+        <Alert severity="success">You are on the waitlist at position {joined.position}.</Alert>
+      ) : (
+        <Button
+          variant="outlined"
+          disabled={joining || !soldOutTier}
+          onClick={async () => {
+            setJoining(true);
+            setError('');
+            try {
+              const entry = await joinWaitlist({ tierId: soldOutTier.id, quantity: 1 });
+              setJoined(entry);
+            } catch (e) {
+              setError(e.message || 'Could not join the waitlist.');
+            } finally {
+              setJoining(false);
+            }
+          }}
+        >
+          Join waitlist
+        </Button>
+      )}
+      {error ? <Alert severity="error">{error}</Alert> : null}
+    </Stack>
+  );
+}
 
   // Everything below is calculated from state, never stored.
   const tier = event.tiers.find((t) => t.id === tierId);

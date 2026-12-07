@@ -43,12 +43,30 @@ describe('inventory', () => {
       throwsCode(() => createEvent(store, { title: 'x', city: 'x', startsAt: 'nope' }), 'VALIDATION');
       throwsCode(() => addTier(store, event.id, { name: 'x', priceCents: 19.99, capacity: 5 }), 'VALIDATION');
       throwsCode(() => addTier(store, event.id, { name: 'x', priceCents: 100, capacity: 0 }), 'VALIDATION');
+      throwsCode(
+        () => addTier(store, event.id, { name: 'x', priceCents: Number.MAX_SAFE_INTEGER + 1, capacity: 5 }),
+        'VALIDATION',
+      );
     });
 
     it('cannot publish an event with no tiers', () => {
-      const empty = createEvent(store, { title: 'Empty', city: 'Abuja', startsAt: '2026-12-06' });
+      const empty = createEvent(store, {
+        title: 'Empty',
+        city: 'Abuja',
+        startsAt: '2026-12-06',
+        organizerId: 'org-1',
+      });
       throwsCode(() => publishEvent(store, empty.id), 'INVALID_STATE');
       assert.equal(publishEvent(store, event.id).status, 'published');
+    });
+
+    it('rejects missing organizer ids and malformed event input', () => {
+      throwsCode(
+        () => createEvent(store, { title: 'Event', city: 'Lagos', startsAt: '2026-12-05' }),
+        'VALIDATION',
+      );
+      throwsCode(() => createEvent(store), 'VALIDATION');
+      throwsCode(() => addTier(store, event.id), 'VALIDATION');
     });
   });
 
@@ -78,11 +96,29 @@ describe('inventory', () => {
       }
     });
 
+    it('rejects a missing attendee id without changing inventory', () => {
+      throwsCode(() => bookTickets(store, tier.id, ' ', 1), 'VALIDATION');
+      assert.equal(seatsLeft(tier), 3);
+      assert.equal(store.bookings.size, 0);
+    });
+
+    it('rejects an unsafe total amount without changing inventory', () => {
+      const expensiveTier = addTier(store, event.id, {
+        name: 'Premium',
+        priceCents: Number.MAX_SAFE_INTEGER,
+        capacity: 2,
+      });
+      throwsCode(() => bookTickets(store, expensiveTier.id, 'ada', 2), 'VALIDATION');
+      assert.equal(seatsLeft(expensiveTier), 2);
+      assert.equal(store.bookings.size, 0);
+    });
+
     it('finds a booking by its reference code', () => {
       const booking = bookTickets(store, tier.id, 'ada', 1);
       assert.match(booking.reference, /^[A-Z2-9]{8}$/);
       assert.equal(findBookingByReference(store, booking.reference), booking);
       assert.equal(findBookingByReference(store, 'NOPE0000'), undefined);
+      throwsCode(() => findBookingByReference(store, ''), 'VALIDATION');
     });
   });
 
@@ -108,6 +144,12 @@ describe('inventory', () => {
       bookTickets(store, tier.id, 'bayo', 3);
       assert.deepEqual(joinWaitlist(store, tier.id, 'ada', 1), { position: 1 });
       assert.deepEqual(joinWaitlist(store, tier.id, 'chidi', 1), { position: 2 });
+    });
+
+    it('rejects a missing attendee id without joining the queue', () => {
+      bookTickets(store, tier.id, 'bayo', 3);
+      throwsCode(() => joinWaitlist(store, tier.id, ' ', 1), 'VALIDATION');
+      assert.equal(store.waitlists.get(tier.id).size, 0);
     });
 
     it('offers seats first come, first served', () => {

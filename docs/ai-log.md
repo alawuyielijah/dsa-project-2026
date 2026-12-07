@@ -3,12 +3,26 @@
 Every time you give an AI tool a significant prompt, add an entry. Three lines each.
 "Nothing was wrong" is allowed, but it is rarely true. Your instructor will read this.
 
+## Build 1
+
+### Review: Build 1 domain core
+- **What I asked:** Review the existing Build 1 implementation against `docs/build-1.md`.
+- **What came back:** The demo, benchmark and current tests passed, but missing organizer and attendee IDs were accepted, malformed event/tier inputs could throw native errors, and very large cent amounts could exceed JavaScript's safe integer range.
+- **What was wrong (or "nothing"):** Required input validation was incomplete. Added `DomainError` validation and regression tests, including safe whole-cent arithmetic; invalid bookings leave inventory and the waitlist unchanged.
+
 ## Build 2
 
 ### Prompt 1: Build 2 prompt (docs/build-2.md)
 - **What I asked:**
 - **What came back:**
 - **What was wrong (or "nothing"):**
+
+## Build 3
+
+### Prompt 1: Architecture, booking state machine and server skeleton
+- **What I asked:** Add the Build 3 architecture diagrams, explicit booking transitions, a Node HTTP router and static server, configuration, and tests.
+- **What came back:** Added the requested layers and diagrams, state machine, HTTP server and router, start script, and node:test coverage.
+- **What was wrong (or "nothing"):** Review and targeted tests found no rule violations; malformed JSON and attempts to serve files outside `public/` return consistent JSON errors.
 
 ### Prompt 2:
 - **What I asked:**
@@ -44,3 +58,19 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **Why a lock variable or a second check does not work:** A second check reads the same stale number, because every request can read before any of them writes; checking twice only makes the gap smaller, not gone. A lock variable lives in one Node process, so a second server process (or a script writing to the same database) never sees it, and a forgotten unlock after an error blocks every later booking.
 - **What was wrong (or "nothing"):** If saving the booking failed after the seat was taken, the seat stayed taken forever; added a `releaseSeats` in a `catch`. I checked that the test fails without the fix by putting the Build 4 lines back: all 4 oversell tests failed, then passed again with the fix. Known gap for Build 8: two cancel requests at the same moment could both pass the status check (refunds must release seats exactly once).
 
+## Build 8
+
+### Prompt 1: refunds
+- What I asked: add a refund rule (100% at 7+ days, 50% at 2+ days, 0 under 2 days, EVENT_STARTED if the event started), add a refund to the mock payment gateway, and wire cancel so a paid booking is refunded and its seats are released once.
+- What came back: `calculateRefund` in `src/domain/refundPolicy.js`, a `refund` method on the mock gateway, and cancel in `bookingService.js` that calculates the refund, calls the gateway only if money is due back, and returns `refundAmountCents` and `refundId`.
+- What was wrong: the old api test expected a paid cancel to give 409 INVALID_STATE, so I updated it line by line to expect status `refunded` with a full refund; a whole-file paste of that test first broke it with extra `});`, and I undid it with Ctrl+Z and redid it line by line. SQLite `updateBooking` does not save refund columns, so cancel returns the refund amount in the API reply with `{...saved, refundAmountCents, refundId}`; the database itself still does not store it.
+
+### Prompt 2: waitlist
+- What I asked: add a clock the code can control, add a waitlist service with join, offerNext and accept, and wire cancel so a freed seat is offered to the first person waiting.
+- What came back: `src/lib/clock.js` with `createClock` (now/set/advance) and `systemClock`, `src/services/waitlistService.js` with 15-minute offers, and cancel in `bookingService.js` that calls `offerNext` after freeing seats, wired in `src/server.js`.
+- What was wrong: pasting the waitlist block first deleted the `releaseSeats` line in cancel, so the oversell test failed (sold stayed 1, not 0). I put `releaseSeats` back before `let waitlistOffer;` and the oversell tests passed again.
+
+### Prompt 3: expiry
+- What I asked: add a way to list all bookings, add a maintenance job that expires pending bookings older than 10 minutes, frees their seats, and refuses payment for an expired booking with BOOKING_EXPIRED, and run the job from the server every 60 seconds.
+- What came back: `listBookings()` added to both repositories, `src/jobs/maintenance.js` with `runMaintenance`, a `BOOKING_EXPIRED` check in `pay`, and a `setInterval` timer in `src/server.js`.
+- What was wrong: my first maintenance test called `book` with the tier id on its own, but `book` needs an object, so I changed it to `book('user-1', { tierId: tier.id, quantity: 1 })`. Full `npm test` after expiry was 206 pass, 0 fail.

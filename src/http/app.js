@@ -156,3 +156,4 @@ export function createAppServer({ router = new Router(), publicDirectory = DEFAU
     }
   });
 }
+export const createApp = createAppServer;

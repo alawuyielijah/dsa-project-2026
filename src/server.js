@@ -9,6 +9,8 @@ import { createBookingService } from './services/bookingService.js';
 import { createEventService } from './services/eventService.js';
 import { AUTH_SECRET, DATABASE_PATH, PORT } from './config.js';
 import { createAuthService } from './services/authService.js';
+import { createWaitlistService } from './services/waitlistService.js';
+import { runMaintenance } from './jobs/maintenance.js';
 
 // The one place where the layers are wired together. Tests call this too, and
 // can pass in their own repository or payment gateway. With no repository, it
@@ -20,9 +22,14 @@ export function createTicketingServer({
   authSecret = AUTH_SECRET ?? randomBytes(32).toString('hex'),
 } = {}) {
   const eventService = createEventService({ repository });
-  const bookingService = createBookingService({ repository, paymentGateway });
+  const waitlistService = createWaitlistService();
+  const bookingService = createBookingService({ repository, paymentGateway, waitlistService });
+  const maintenanceTimer = setInterval(() => {
+   runMaintenance({ repository, waitlistService }).catch(() => {});
+  }, 60 * 1000);
+  maintenanceTimer.unref?.();
   const authService = createAuthService({ repository, authSecret });
-  const router = registerApiRoutes(new Router(), { eventService, bookingService, authService, authSecret });
+  const router = registerApiRoutes(new Router(), { eventService, bookingService, authService, authSecret, waitlistService, repository });
   return createAppServer({ router });
 }
 

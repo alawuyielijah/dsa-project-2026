@@ -6,6 +6,7 @@
 
 import { createGuards } from './guards.js';
 import { openApiDocument } from './openapi.js';
+import { DomainError } from '../domain/errors.js';
 
 // Query strings are always text. Turn the number and flag fields into real
 // types, and let the domain rules decide whether they are valid.
@@ -24,7 +25,7 @@ function searchCriteria(query) {
   };
 }
 
-export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, now }) {
+ export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, now, waitlistService, repository }) {
   const { optionalUser, requireUser, requireRole } = createGuards({ authSecret, now });
 
   router.get('/openapi.json', () => ({ status: 200, body: openApiDocument }));
@@ -82,6 +83,24 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
     status: 201,
     body: await bookingService.book(requireRole(request, 'attendee').id, body),
   }));
+  router.post('/api/waitlist', async ({ request, body }) => {
+  const user = requireRole(request, 'attendee');
+  const tier = await repository.findTier(body.tierId);
+  if (!tier) throw new DomainError('NOT_FOUND', 'Tier not found');
+  const seatsLeft = tier.capacity - tier.sold;
+  const entry = waitlistService.join(body.tierId, user.id, body.quantity ?? 1, seatsLeft);
+  return { status: 201, body: entry };
+});
+ router.post('/api/waitlist/accept', async ({ request, body }) => {
+  const user = requireRole(request, 'attendee');
+  const offer = waitlistService.accept(body.tierId, user.id);
+  return { status: 200, body: offer };
+});
+router.get('/api/waitlist/offer', async ({ request, query }) => {
+  const user = requireRole(request, 'attendee');
+  const offer = waitlistService.getOffer(query.tierId, user.id);
+  return { status: 200, body: { offer: offer ?? null } };
+});
 
   router.get('/api/bookings', async ({ request }) => ({
     status: 200,

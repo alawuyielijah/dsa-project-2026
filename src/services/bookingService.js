@@ -11,13 +11,13 @@ import { DomainError } from '../domain/errors.js';
 import { newId, referenceCode } from '../domain/ids.js';
 import { requireQuantity, requireText, soldOutError } from '../domain/validation.js';
 import { requireActor } from './eventService.js';
-
+import { calculateRefund } from '../domain/refundPolicy.js';
 function toPublicBooking(booking) {
   const { id, userId, chargeId, ...visible } = booking;
   return visible;
 }
 
-export function createBookingService({ repository, paymentGateway, now = () => new Date() }) {
+export function createBookingService({ repository, paymentGateway, waitlistService, now = () => new Date() }) {
   async function getOwnBooking(actorId, reference) {
     const booking = await repository.findBookingByReference(String(reference).toUpperCase());
     if (!booking) throw new DomainError('NOT_FOUND', 'Booking not found');
@@ -104,6 +104,9 @@ export function createBookingService({ repository, paymentGateway, now = () => n
 
     async pay(actorId, reference, input) {
       const booking = await getOwnBooking(requireActor(actorId), reference);
+      if (booking.expiredAt) {
+      throw new DomainError('BOOKING_EXPIRED', 'This booking has expired');
+      }  
       // Paying a paid or cancelled booking is refused before any money moves.
       assertTransition(booking.status, 'paid');
       const paymentToken = requireText(input?.paymentToken, 'paymentToken');
@@ -127,14 +130,27 @@ export function createBookingService({ repository, paymentGateway, now = () => n
     async cancel(actorId, reference) {
       const booking = await getOwnBooking(requireActor(actorId), reference);
       assertTransition(booking.status, 'cancelled');
-      if (booking.status !== 'pending') {
-        // Cancelling a paid booking means a refund. That arrives in Build 8.
-        throw new DomainError('INVALID_STATE', 'Only unpaid bookings can be cancelled for now');
-      }
+      let refundCents = 0;
+let refundId;
+if (booking.status === 'paid') {
+  const event = await repository.findEvent(booking.eventId);
+  if (!event) throw new DomainError('NOT_FOUND', 'Event not found');
+  refundCents = calculateRefund({ amountCents: booking.amountCents, startsAt: event.startsAt, now: now() });
+  if (refundCents > 0 && typeof paymentGateway.refund === 'function') {
+    const refund = await paymentGateway.refund({ chargeId: booking.chargeId, amountCents: refundCents, idempotencyKey: `${booking.reference}-refund` });
+    if (refund.status !== 'succeeded') throw new DomainError('PAYMENT_DECLINED', 'The refund did not succeed');
+    refundId = refund.refundId;
+  }
+}
 
       await repository.releaseSeats(booking.tierId, booking.quantity);
-      const cancelled = { ...booking, status: 'cancelled', cancelledAt: now().toISOString() };
-      return toPublicBooking(await repository.updateBooking(cancelled));
+      let waitlistOffer;
+      if (waitlistService) {
+      waitlistOffer = waitlistService.offerNext(booking.tierId, booking.quantity);
+      }
+      const cancelled = { ...booking, status: refundCents > 0 ? 'refunded' : 'cancelled', cancelledAt: now().toISOString(), refundAmountCents: refundCents, refundId };     
+      const saved = await repository.updateBooking(cancelled);
+      return toPublicBooking({ ...saved, refundAmountCents: refundCents, refundId, waitlistOffer });
     },
   };
 }

@@ -96,6 +96,20 @@ export async function pay(reference, paymentToken) {
 export function listMyBookings() {
   return request('/api/bookings');
 }
+export function joinWaitlist({ tierId, quantity = 1 }) {
+  return request('/api/waitlist', { method: 'POST', body: { tierId, quantity } });
+}
+
+export function acceptWaitlistOffer({ tierId }) {
+  return request('/api/waitlist/accept', { method: 'POST', body: { tierId } });
+}
+export function getWaitlistOffer(tierId) {
+  return request(`/api/waitlist/offer?tierId=${encodeURIComponent(tierId)}`);
+}
+
+export function cancelBooking(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, { method: 'POST', body: {} });
+}
 
 // ---- organizer ----
 
