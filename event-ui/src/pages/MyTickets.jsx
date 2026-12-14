@@ -3,7 +3,7 @@ import { Alert, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { useMyBookings } from '../hooks/useMyBookings.js';
 import { formatDate, formatMoney } from '../lib/format.js';
 import { useState } from 'react';
-import { cancelBooking } from '../api/api.js';
+import { cancelBooking, getTicketCode } from '../api/api.js';
 
 const STATUS_COLOR = { paid: 'success', checked_in: 'success', pending: 'warning', cancelled: 'default', refunded: 'default' };
 
@@ -53,6 +53,39 @@ function CancelBookingButton({ booking }) {
     </Stack>
   );
 }
+function TicketCode({ booking }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  if (booking.status !== 'paid' && booking.status !== 'checked_in') return null;
+  if (code) {
+    return (
+      <Stack spacing={1}>
+        <Typography variant="body2">Show this code at the door:</Typography>
+        <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>{code}</Typography>
+      </Stack>
+    );
+  }
+  return (
+    <Stack spacing={1}>
+      <Button
+        variant="contained"
+        size="small"
+        onClick={async () => {
+          setError('');
+          try {
+            const result = await getTicketCode(booking.reference);
+            setCode(result.token);
+          } catch (e) {
+            setError(e.message || 'Could not get your ticket code.');
+          }
+        }}
+      >
+        Show ticket code
+      </Button>
+      {error ? <Alert severity="error">{error}</Alert> : null}
+    </Stack>
+  );
+}
 export default function MyTickets() {
   const { bookings, status, error } = useMyBookings();
 
@@ -94,6 +127,7 @@ export default function MyTickets() {
                 </div>
                 <Chip label={b.status} color={STATUS_COLOR[b.status] ?? 'default'} size="small" />
                 <CancelBookingButton booking={b} />
+                <TicketCode booking={b} />
               </Stack>
             </Paper>
           ))}

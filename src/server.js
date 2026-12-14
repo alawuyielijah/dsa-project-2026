@@ -11,6 +11,7 @@ import { AUTH_SECRET, DATABASE_PATH, PORT } from './config.js';
 import { createAuthService } from './services/authService.js';
 import { createWaitlistService } from './services/waitlistService.js';
 import { runMaintenance } from './jobs/maintenance.js';
+import { createCheckinService } from './services/checkinService.js';
 
 // The one place where the layers are wired together. Tests call this too, and
 // can pass in their own repository or payment gateway. With no repository, it
@@ -20,16 +21,19 @@ export function createTicketingServer({
   paymentGateway = createMockPaymentGateway(),
   // The secret that signs login tokens. Tests pass their own.
   authSecret = AUTH_SECRET ?? randomBytes(32).toString('hex'),
+  // The secret that signs ticket QR codes. Different from the login secret.
+ticketSecret = process.env.TICKET_SECRET ?? randomBytes(32).toString('hex'),
 } = {}) {
   const eventService = createEventService({ repository });
   const waitlistService = createWaitlistService();
+  const checkinService = createCheckinService({ repository, secret: ticketSecret });
   const bookingService = createBookingService({ repository, paymentGateway, waitlistService });
   const maintenanceTimer = setInterval(() => {
    runMaintenance({ repository, waitlistService }).catch(() => {});
   }, 60 * 1000);
   maintenanceTimer.unref?.();
   const authService = createAuthService({ repository, authSecret });
-  const router = registerApiRoutes(new Router(), { eventService, bookingService, authService, authSecret, waitlistService, repository });
+  const router = registerApiRoutes(new Router(), { eventService, bookingService, authService, authSecret, waitlistService, repository, checkinService, ticketSecret });
   return createAppServer({ router });
 }
 

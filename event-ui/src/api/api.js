@@ -110,6 +110,13 @@ export function getWaitlistOffer(tierId) {
 export function cancelBooking(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, { method: 'POST', body: {} });
 }
+export function getTicketCode(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/ticket`);
+}
+
+export function checkinTicket({ token, eventId }) {
+  return request('/api/checkin', { method: 'POST', body: { token, eventId } });
+}
 
 // ---- organizer ----
 

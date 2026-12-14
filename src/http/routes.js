@@ -7,6 +7,7 @@
 import { createGuards } from './guards.js';
 import { openApiDocument } from './openapi.js';
 import { DomainError } from '../domain/errors.js';
+import { signTicketToken } from '../lib/ticketToken.js';
 
 // Query strings are always text. Turn the number and flag fields into real
 // types, and let the domain rules decide whether they are valid.
@@ -25,7 +26,7 @@ function searchCriteria(query) {
   };
 }
 
- export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, now, waitlistService, repository }) {
+ export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, now, waitlistService, repository, checkinService, ticketSecret }) {
   const { optionalUser, requireUser, requireRole } = createGuards({ authSecret, now });
 
   router.get('/openapi.json', () => ({ status: 200, body: openApiDocument }));
@@ -100,6 +101,24 @@ router.get('/api/waitlist/offer', async ({ request, query }) => {
   const user = requireRole(request, 'attendee');
   const offer = waitlistService.getOffer(query.tierId, user.id);
   return { status: 200, body: { offer: offer ?? null } };
+});
+router.post('/api/checkin', async ({ request, body }) => {
+  const user = requireRole(request, 'staff');
+  const result = await checkinService.checkin({ token: body.token, eventId: body.eventId });
+  return { status: 200, body: result };
+});
+router.get('/api/bookings/:reference/ticket', async ({ request, params }) => {
+  const user = requireRole(request, 'attendee');
+  const booking = await bookingService.getBooking(user.id, params.reference);
+  if (booking.status !== 'paid' && booking.status !== 'checked_in') {
+    throw new DomainError('INVALID_STATE', 'Only a paid booking has a ticket code');
+  }
+  const token = signTicketToken({
+    reference: booking.reference,
+    issuedAt: new Date().toISOString(),
+    secret: ticketSecret,
+  });
+  return { status: 200, body: { token, reference: booking.reference, eventId: booking.eventId } };
 });
 
   router.get('/api/bookings', async ({ request }) => ({

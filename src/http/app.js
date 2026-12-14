@@ -38,8 +38,14 @@ const STATUS_BY_CODE = {
   INVALID_TRANSITION: 409,
 };
 
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'content-security-policy': "default-src 'self'",
+};
 function sendJson(response, status, body) {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+ response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
   response.end(JSON.stringify(body));
 }
 
@@ -125,10 +131,25 @@ export function createAppServer({ router = new Router(), publicDirectory = DEFAU
   if (!router.match('GET', '/health')) {
     router.get('/health', () => ({ status: 200, body: { status: 'ok' } }));
   }
+  const hits = new Map();
+function rateLimited(request, pathname) {
+  if (pathname !== '/api/auth/login' && pathname !== '/api/checkin') return false;
+  const key = `${request.socket.remoteAddress}:${pathname}`;
+  const now = Date.now();
+  const entry = hits.get(key) ?? { count: 0, resetAt: now + 60 * 1000 };
+  if (now > entry.resetAt) { entry.count = 0; entry.resetAt = now + 60 * 1000; }
+  entry.count += 1;
+  hits.set(key, entry);
+  return entry.count > 100;
+}
 
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (rateLimited(request, url.pathname)) {
+  sendError(response, 429, 'RATE_LIMITED', 'Too many requests, try again later');
+  return;
+}
       const route = router.match(request.method ?? 'GET', url.pathname);
       const body = await readJsonBody(request);
 

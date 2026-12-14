@@ -36,7 +36,9 @@ export function createMockPaymentGateway({ delayMs = 0 } = {}) {
       chargesByKey.set(idempotencyKey, result);
       return result;
     },
-
+async refund({ chargeId, amountCents, idempotencyKey }) {
+  return { status: 'succeeded', refundId: `re_${newId()}`, chargeId, amountCents };
+},
     // For tests: how many times money was actually taken.
     get chargeCount() {
       return chargeCount;

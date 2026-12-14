@@ -74,3 +74,19 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - What I asked: add a way to list all bookings, add a maintenance job that expires pending bookings older than 10 minutes, frees their seats, and refuses payment for an expired booking with BOOKING_EXPIRED, and run the job from the server every 60 seconds.
 - What came back: `listBookings()` added to both repositories, `src/jobs/maintenance.js` with `runMaintenance`, a `BOOKING_EXPIRED` check in `pay`, and a `setInterval` timer in `src/server.js`.
 - What was wrong: my first maintenance test called `book` with the tier id on its own, but `book` needs an object, so I changed it to `book('user-1', { tierId: tier.id, quantity: 1 })`. Full `npm test` after expiry was 206 pass, 0 fail.
+
+## Build 9 — QR check-in, CI, security (14 Dec 2026)
+
+- Asked for: signed ticket codes, staff check-in, rejection of forged,
+  wrong-event and repeated scans, security headers, rate limiting, CI.
+- What came back: `ticketToken.js` (HMAC-SHA256, payload is only booking
+  reference + issued-at), `checkinService.js`, staff-only
+  `POST /api/checkin`, ticket code endpoint for the paid owner,
+  Staff check-in page, security headers in `sendJson`, per-IP rate
+  limiting on login and check-in, GitHub Actions workflow running
+  `npm test` on every push.
+- What was wrong / changed: the first check-in route paste did not save
+  before the PC went off on 7 Dec, so it was re-added on 14 Dec. There is
+  no QR image library in this project, so the ticket code is shown as
+  text and staff paste it into the check-in form. Full test suite after
+  the security changes: 216 pass, 0 fail.
